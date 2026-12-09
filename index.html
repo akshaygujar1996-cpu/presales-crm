@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>PreSales CRM</title>
-<meta name="claude:search" content="A pre-sales CRM app for tracking leads from site visit through revisit, negotiation and head office approval to booking. Capture name, mobile, email, source, hot/warm/cold status, configuration, remarks and a drawn signature, then move each lead along a pipeline board or table. Light blue tech-style dashboard with KPI tiles, a funnel and a kanban board, like a real estate sales CRM.">
+<meta name="claude:search" content="A pre-sales CRM app for tracking leads from site visit through revisit, negotiation and head office approval to booking. Team members sign in with an access code. Capture name, mobile, email, source, hot/warm/cold status, configuration, remarks and a drawn signature, then move each lead along a pipeline board or table. Light blue tech-style dashboard with KPI tiles, a funnel and a kanban board, like a real estate sales CRM.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
@@ -119,6 +119,11 @@ textarea{height:auto;min-height:74px;padding:10px 12px;resize:vertical}
 .df .grow{flex:1}
 .toast{position:fixed;left:50%;bottom:20px;transform:translate(-50%,80px);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:14px;z-index:30;transition:transform .25s}.toast.on{transform:translate(-50%,0)}
 .hide{display:none!important}
+.gate{position:fixed;inset:0;z-index:40;display:grid;place-items:center;padding:16px;background:linear-gradient(150deg,var(--side),var(--blue) 55%,var(--cyan))}
+.gate form{background:var(--panel);border-radius:20px;padding:28px 24px;width:min(400px,100%);display:grid;gap:14px;box-shadow:0 20px 50px #0004}
+.gate h2{font-size:24px}.gate p{margin:0;color:var(--mute);font-size:14px}.gate .logo{background:var(--soft)}
+.gate .err{color:var(--hot);font-size:14px;min-height:1.2em}
+.gate .icons{display:flex;gap:14px;color:var(--blue2);font-size:18px;opacity:.8}
 @media(max-width:1000px){.app{grid-template-columns:72px minmax(0,1fr)}.brand div,.nav span,.sidefoot{display:none}.brand{margin:0 0 18px;justify-content:center}.nav{justify-content:center}.row2{grid-template-columns:1fr}}
 @media(max-width:600px){.app{grid-template-columns:1fr}.side{position:sticky;height:auto;flex-direction:row;align-items:center;padding:10px 12px;z-index:5}.brand{margin:0 auto 0 0}.brand div{display:block}
 .grid{grid-template-columns:1fr}.frow{grid-template-columns:110px minmax(0,1fr) 34px}.board{grid-auto-columns:86%}.search{flex:1 1 100%}
@@ -134,6 +139,7 @@ table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-bl
  <button class="nav" data-v="leads"><i class="fa-solid fa-address-book"></i><span>All leads</span></button>
  <button class="nav" id="navNew"><i class="fa-solid fa-user-plus"></i><span>New site visit</span></button>
  <button class="nav" id="navExp"><i class="fa-solid fa-file-arrow-down"></i><span>Export CSV</span></button>
+ <button class="nav hide" id="navOut"><i class="fa-solid fa-lock"></i><span>Sign out</span></button>
  <div class="sidefoot"><i class="fa-solid fa-cloud"></i><i class="fa-solid fa-chart-line"></i><i class="fa-solid fa-handshake"></i><i class="fa-solid fa-bullseye"></i><i class="fa-solid fa-robot"></i><span>Cloud synced across your sales team</span></div>
 </aside>
 <main>
@@ -189,6 +195,14 @@ table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-bl
  <div class="df"><button class="btn pri" id="save"><i class="fa-solid fa-floppy-disk"></i>Save</button><button class="btn" id="next"><i class="fa-solid fa-forward"></i><span id="nextL">Move to revisit</span></button><span class="grow"></span><button class="btn danger" id="del"><i class="fa-solid fa-trash"></i>Delete</button></div>
 </aside>
 <div class="toast" id="toast"></div>
+<div class="gate hide" id="gate"><form id="gateF" autocomplete="off">
+ <span class="logo"><i class="fa-solid fa-microchip"></i></span>
+ <h2>PreSales CRM</h2><p>Enter your team access code to open the shared pipeline.</p>
+ <label>Team access code<input id="gateCode" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="PSC-XXXX-XXXX" required></label>
+ <button class="btn pri" id="gateBtn" type="submit"><i class="fa-solid fa-right-to-bracket"></i>Open CRM</button>
+ <div class="err" id="gateErr" role="alert"></div>
+ <div class="icons"><i class="fa-solid fa-cloud"></i><i class="fa-solid fa-chart-line"></i><i class="fa-solid fa-handshake"></i><i class="fa-solid fa-shield-halved"></i></div>
+</form></div>
 <script>
 {
 const STAGES=[["visit","Site visit","fa-location-dot"],["revisit","Revisit","fa-rotate"],["nego","Negotiation","fa-handshake"],["ho","To head office","fa-building-columns"],["booked","Booking","fa-key"]];
@@ -225,10 +239,15 @@ function sampleLeads(){return SAMPLE.map((r,i)=>{const st=sIdx(r[6]),L={id:"s"+i
  if(st>=4)L.booking={d:dayOff(r[7]+8),u:"Tower B - 1204",a:"500000",m:"NEFT / RTGS"};return L})}
 let leads=[],db=null,live=false,view="pipeline",fStatus="all",cur=null,sigDirty=false,dragId=null;
 const store={get(){try{return JSON.parse(localStorage.getItem("psc-leads")||"null")}catch(e){return null}},set(v){try{localStorage.setItem("psc-leads",JSON.stringify(v))}catch(e){}}};
-leads=store.get()||sampleLeads();
+const SERVER=/\.vercel\.app$/.test(location.hostname);
+let code="",pending=0;try{code=localStorage.getItem("psc-code")||""}catch(e){}
+leads=SERVER?[]:(store.get()||sampleLeads());
+async function api(method,qs,body){const r=await fetch("/api/leads"+(qs||""),{method,headers:{"x-team-code":code,"content-type":"application/json"},body:body?JSON.stringify(body):undefined});
+ if(r.status===401){lock("That code is not valid. Ask your manager for the current code.");throw new Error("locked")}
+ const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||"server error "+r.status);return j}
 const toastEl=$("toast");let tt;
 function toast(m){toastEl.textContent=m;toastEl.classList.add("on");clearTimeout(tt);tt=setTimeout(()=>toastEl.classList.remove("on"),2200)}
-function setMode(){$("dot").className="dot"+(live?" live":"");$("mode").textContent=live?"Live: shared with everyone who can open this CRM":"Offline mode: changes saved in this browser only"+(leads.some(l=>String(l.id).startsWith("s"))?" (sample leads shown)":"")}
+function setMode(){$("dot").className="dot"+(live?" live":"");$("mode").textContent=live?(SERVER?"Live: shared with your sales team, refreshes every 30 seconds":"Live: shared with everyone who can open this CRM"):SERVER?"Connecting to team server…":"Offline mode: changes saved in this browser only"+(leads.some(l=>String(l.id).startsWith("s"))?" (sample leads shown)":"")}
 function shown(){const q=$("q").value.trim().toLowerCase();return leads.filter(l=>(fStatus==="all"||l.status===fStatus)&&(!q||[l.name,l.mobile,l.email,l.config,l.source].join(" ").toLowerCase().includes(q)))}
 function render(){
  const L=shown(),n=leads.length,booked=leads.filter(l=>l.stage==="booked"),month=today().slice(0,7);
@@ -269,6 +288,7 @@ function openLead(id){
  F("rvDate",today());F("rvNote","");F("nQ",cur.nego.q);F("nO",cur.nego.o);F("nF",cur.nego.f);F("nP",cur.nego.p);F("nN",cur.nego.n);
  F("hD",cur.ho.d);F("hA",cur.ho.a||"Pending");F("hN",cur.ho.n);F("bD",cur.booking.d);F("bU",cur.booking.u);F("bA",cur.booking.a);F("bM",cur.booking.m);
  sigImg=cur.sign||"";sigDirty=false;
+ if(SERVER&&cur.hasSign&&!sigImg){const id0=cur.id;api("GET","?sign="+encodeURIComponent(id0)).then(j=>{if(cur&&cur.id===id0&&!sigDirty&&j.sign){sigImg=j.sign;cur.sign=j.sign;const L0=leads.find(x=>x.id===id0);if(L0)L0.sign=j.sign;sizeSig()}}).catch(()=>{})}
  $("del").classList.toggle("hide",!l);$("veil").classList.add("on");$("dr").classList.add("on");
  requestAnimationFrame(()=>{sizeSig();$("f").scrollTop=0});drawSteps();drawRv();calc();
  $("log").innerHTML=cur.log.slice().reverse().map(a=>`<div><b>${esc(a.t)}</b> · ${esc(a.x)}</div>`).join("")||"No activity yet"}
@@ -282,19 +302,20 @@ function calc(){const q=num($("nQ").value),f=num($("nF").value)||num($("nO").val
 $("rvAdd").onclick=()=>{if(!$("rvDate").value)return;cur.revisits.push({date:$("rvDate").value,note:$("rvNote").value.trim()});cur.log.push({t:stamp(),x:"Revisit logged for "+fdate($("rvDate").value)});if(sIdx(cur.stage)<1)cur.stage="revisit";F("rvNote","");drawRv();drawSteps();toast("Revisit added, save to keep it")};
 function collect(){Object.assign(cur,{name:$("fName").value.trim(),mobile:$("fMob").value.trim(),email:$("fMail").value.trim(),source:$("fSrc").value,config:$("fCfg").value,visitDate:$("fDate").value,exec:$("fExec").value.trim(),budget:$("fBud").value.trim(),remark:$("fRem").value.trim(),status:$("fStat").dataset.v,sign:sigData(),
  nego:{q:$("nQ").value.trim(),o:$("nO").value.trim(),f:$("nF").value.trim(),p:$("nP").value,n:$("nN").value.trim()},ho:{d:$("hD").value,a:$("hA").value,n:$("hN").value.trim()},booking:{d:$("bD").value,u:$("bU").value.trim(),a:$("bA").value.trim(),m:$("bM").value}})}
-async function persist(l){l.updated=Date.now();const i=leads.findIndex(x=>x.id===l.id);if(i<0)leads.push(l);else leads[i]=l;render();
- if(live){try{await db.collection("leads").doc(l.id).set(l)}catch(e){toast("Could not save: "+(e.message||"no permission"))}}else store.set(leads)}
+async function persist(l,sc){l.updated=Date.now();const i=leads.findIndex(x=>x.id===l.id);if(i<0)leads.push(l);else leads[i]=l;render();
+ if(SERVER){pending++;try{const j=await api("PUT","",{lead:{...l,sign:undefined},signChanged:!!sc,sign:sc?l.sign:""});const k=leads.findIndex(x=>x.id===l.id);if(k>=0){leads[k]=Object.assign(j.lead,{sign:l.sign});render()}}catch(e){if(e.message!=="locked")toast("Could not save: "+e.message)}finally{pending--}}
+ else if(live){try{await db.collection("leads").doc(l.id).set(l)}catch(e){toast("Could not save: "+(e.message||"no permission"))}}else store.set(leads)}
 async function save(adv){
  if(!$("fName").value.trim()||!/^[0-9 +\-]{10,15}$/.test($("fMob").value.trim())){$("f").reportValidity();toast("Name and a valid mobile number are needed");return false}
- collect();const isNew=!cur.id;if(isNew){cur.id="L"+Date.now().toString(36)+Math.random().toString(36).slice(2,6);cur.log.push({t:stamp(),x:"Site visit logged"+(cur.exec?" by "+cur.exec:"")})}
+ const sc=sigDirty;collect();const isNew=!cur.id;if(isNew){cur.id="L"+Date.now().toString(36)+Math.random().toString(36).slice(2,6);cur.log.push({t:stamp(),x:"Site visit logged"+(cur.exec?" by "+cur.exec:"")})}
  if(adv){const i=sIdx(cur.stage),nx=STAGES[i+1];if(nx){cur.stage=nx[0];cur.log.push({t:stamp(),x:"Moved to "+nx[1]});if(nx[0]==="ho"&&!cur.ho.d){cur.ho.d=today();F("hD",cur.ho.d)}if(nx[0]==="booked"&&!cur.booking.d){cur.booking.d=today();F("bD",cur.booking.d)}}}
  else if(!isNew)cur.log.push({t:stamp(),x:"Details updated"});
- sigImg=cur.sign;sigDirty=false;await persist(JSON.parse(JSON.stringify(cur)));toast(isNew?"Lead created":adv?"Moved to "+STAGES[sIdx(cur.stage)][1]:"Saved");return true}
+ sigImg=cur.sign;sigDirty=false;await persist(JSON.parse(JSON.stringify(cur)),sc);toast(isNew?"Lead created":adv?"Moved to "+STAGES[sIdx(cur.stage)][1]:"Saved");return true}
 $("save").onclick=async()=>{if(await save(false))close()};
 $("next").onclick=async()=>{if(await save(true)){openLead(cur.id)}};
 $("f").onsubmit=e=>{e.preventDefault()};
 let delArm=0;$("del").onclick=async()=>{if(Date.now()-delArm>3000){delArm=Date.now();toast("Tap delete again to remove this lead");return}
- const id=cur.id;leads=leads.filter(l=>l.id!==id);close();render();if(live){try{await db.collection("leads").doc(id).delete()}catch(e){toast("Delete failed")}}else store.set(leads);toast("Lead deleted")};
+ const id=cur.id;leads=leads.filter(l=>l.id!==id);close();render();if(SERVER){pending++;try{await api("DELETE","?id="+encodeURIComponent(id))}catch(e){if(e.message!=="locked")toast("Delete failed: "+e.message)}finally{pending--}}else if(live){try{await db.collection("leads").doc(id).delete()}catch(e){toast("Delete failed")}}else store.set(leads);toast("Lead deleted")};
 function close(){$("veil").classList.remove("on");$("dr").classList.remove("on")}
 $("dX").onclick=close;$("veil").onclick=close;document.addEventListener("keydown",e=>{if(e.key==="Escape")close()});
 $("addBtn").onclick=$("navNew").onclick=()=>openLead(null);
@@ -313,7 +334,16 @@ $("navExp").onclick=async()=>{const data=csv(),fn="presales-leads-"+today()+".cs
  if(!window.claude){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([data],{type:"text/csv"}));a.download=fn;document.body.appendChild(a);a.click();a.remove();toast("CSV downloaded");return}
  try{await navigator.clipboard.writeText(data);toast("CSV copied to clipboard")}catch(e){toast("Export not available here")}};
 render();
-(async()=>{try{db=await window.claude?.use?.("db")}catch(e){db=null}
+function lock(msg){try{localStorage.removeItem("psc-code")}catch(e){}code="";live=false;close();$("gate").classList.remove("hide");$("gateErr").textContent=msg||"";setTimeout(()=>$("gateCode").focus(),50)}
+async function pull(){if(!code||pending)return;try{const j=await api("GET");if(pending)return;leads=(j.leads||[]).map(l=>{const o=leads.find(x=>x.id===l.id);return o&&o.sign&&l.hasSign?{...l,sign:o.sign}:l});live=true;render()}catch(e){if(e.message!=="locked"){live=false;setMode();$("mode").textContent="Can't reach the team server, retrying…"}}}
+if(SERVER){
+ $("navOut").classList.remove("hide");$("navOut").onclick=()=>{leads=[];render();lock("Signed out")};
+ $("gateF").onsubmit=async e=>{e.preventDefault();code=$("gateCode").value.trim().toUpperCase();$("gateErr").textContent="";$("gateBtn").disabled=true;
+  try{const j=await api("GET");leads=j.leads||[];live=true;try{localStorage.setItem("psc-code",code)}catch(e){}$("gate").classList.add("hide");render()}catch(err){if(err.message!=="locked")$("gateErr").textContent="Could not connect: "+err.message}finally{$("gateBtn").disabled=false}};
+ setInterval(()=>{if(document.visibilityState==="visible")pull()},30000);
+ document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")pull()});
+ if(code)pull();else lock("");
+}else(async()=>{try{db=await window.claude?.use?.("db")}catch(e){db=null}
  if(!db){setMode();return}
  const timer=setTimeout(()=>{if(!live)$("mode").textContent="Team database is slow to answer; showing local copy"},10000);
  db.collection("leads").onSnapshot(s=>{if(s.metadata?.fromCache&&!s.docs.length)return;clearTimeout(timer);live=true;leads=s.docs.map(d=>({...d.data()}));render();

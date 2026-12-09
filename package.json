@@ -1,0 +1,11 @@
+{
+  "name": "presales-crm",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@vercel/blob": "2.9.0"
+  },
+  "engines": {
+    "node": "22.x"
+  }
+}
